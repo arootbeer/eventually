@@ -11,7 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi.Models;
 using NodaTime;
-using NodaTime.Serialization.JsonNet;
+using NodaTime.Serialization.SystemTextJson;
 
 namespace Eventually.Domain.APIHost
 {
@@ -28,7 +28,7 @@ namespace Eventually.Domain.APIHost
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddControllers()
-                .AddNewtonsoftJson(o => o.SerializerSettings.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb));
+                .AddJsonOptions(o => o.JsonSerializerOptions.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb));
             services.AddOptions<MvcOptions>()
                 .Configure<IHttpRequestStreamReaderFactory, ILoggerFactory, IEnumerable<MessageTypeLookupStrategy>>(
                     (o, rf, lf, mtls) =>

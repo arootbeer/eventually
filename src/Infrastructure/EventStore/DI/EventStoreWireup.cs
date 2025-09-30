@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NEventStore;
 using NEventStore.Persistence.Sql.SqlDialects;
+using NEventStore.Serialization.SystemTextJson;
 using Npgsql;
 
 namespace Eventually.Infrastructure.EventStore.DI
@@ -26,7 +27,7 @@ namespace Eventually.Infrastructure.EventStore.DI
                 )
                 .WithDialect(new PostgreSqlDialect())
                 .InitializeStorageEngine()
-                .UsingCustomSerialization(new DomainEventJsonSerializer())
+                .UsingCustomSerialization(new SystemTextJsonSerializer(null))
                 .HookIntoPipelineUsing(new AuthorizationPipelineHook())
                 .Build();
     }

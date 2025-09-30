@@ -1,9 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Eventually.Infrastructure.Configuration
 {
@@ -13,6 +13,7 @@ namespace Eventually.Infrastructure.Configuration
         private readonly IOptionsMonitor<T> _options;
         private readonly string _section;
         private readonly string _file;
+        private static readonly JsonSerializerOptions JsonSerializerOptions = new() { WriteIndented = true };
 
         public WritableOptions(
             IHostEnvironment environment,
@@ -35,14 +36,13 @@ namespace Eventually.Infrastructure.Configuration
             var fileInfo = fileProvider.GetFileInfo(_file);
             var physicalPath = fileInfo.PhysicalPath;
 
-            var jObject = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(physicalPath));
-            var sectionObject = jObject.TryGetValue(_section, out JToken section) ?
-                JsonConvert.DeserializeObject<T>(section.ToString()) : (Value ?? new T());
+            var config = JsonSerializer.Deserialize<IDictionary<string, object>>(File.ReadAllText(physicalPath));
+            var section = config.TryGetValue(_section, out var value) ? (T) value : Value;
 
-            applyChanges(sectionObject);
+            applyChanges(section);
 
-            jObject[_section] = JObject.Parse(JsonConvert.SerializeObject(sectionObject));
-            File.WriteAllText(physicalPath, JsonConvert.SerializeObject(jObject, Formatting.Indented));
+            config[_section] = section;
+            File.WriteAllText(physicalPath, JsonSerializer.Serialize(config, JsonSerializerOptions));
         }
     }
 }

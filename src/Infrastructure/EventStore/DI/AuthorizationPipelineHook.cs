@@ -9,7 +9,7 @@ namespace Eventually.Infrastructure.EventStore.DI
 
         }
 
-        public ICommit Select(ICommit committed)
+        public ICommit SelectCommit(ICommit committed)
         {
             return committed;
         }

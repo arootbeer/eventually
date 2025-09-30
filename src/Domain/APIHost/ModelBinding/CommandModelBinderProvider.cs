@@ -19,7 +19,7 @@ namespace Eventually.Domain.APIHost.ModelBinding
         private readonly MvcOptions _options;
         private readonly IHttpRequestStreamReaderFactory _readerFactory;
 
-        private CommandModelBinder _modelBinder;
+        private CommandModelBinder? _modelBinder;
 
         public CommandModelBinderProvider(
             MvcOptions options,
@@ -34,7 +34,7 @@ namespace Eventually.Domain.APIHost.ModelBinding
             _loggerFactory = loggerFactory;
             _messageTypeLookupStrategies = messageTypeLookupStrategies;
         }
-        public IModelBinder GetBinder(ModelBinderProviderContext context)
+        public IModelBinder? GetBinder(ModelBinderProviderContext context)
         {
             if (context is null)
             {
@@ -65,9 +65,11 @@ namespace Eventually.Domain.APIHost.ModelBinding
                     dictionaryMetadata,
                     _loggerFactory
                 );
+
+                return _modelBinder;
             }
 
-            return _modelBinder;
+            return null;
         }
     }
 }

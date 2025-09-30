@@ -1,24 +1,32 @@
 ﻿using System;
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using NodaTime;
-using NodaTime.Serialization.JsonNet;
+using NodaTime.Serialization.SystemTextJson;
 
 namespace Eventually.Utilities.Extensions
 {
     public static class JsonExtensions
     {
-        internal static readonly JsonSerializerSettings jsonSerializerSettings;
+        internal static readonly JsonSerializerOptions IndentOptions;
+        internal static readonly JsonSerializerOptions FlattenOptions;
 
         static JsonExtensions()
         {
-            jsonSerializerSettings = new JsonSerializerSettings
+            IndentOptions = new JsonSerializerOptions
             {
-                Error = (_, ev) => ev.ErrorContext.Handled = true,
-                ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
-                TypeNameHandling = TypeNameHandling.None
+                ReferenceHandler = ReferenceHandler.IgnoreCycles,
+                WriteIndented = true
             };
-            jsonSerializerSettings.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+            IndentOptions.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+
+            FlattenOptions = new JsonSerializerOptions
+            {
+                ReferenceHandler = ReferenceHandler.IgnoreCycles,
+                WriteIndented = false
+            };
+            FlattenOptions.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
         }
         public static object HydrateFrom(this Type destinationType, IDictionary<string, object> data)
         {
@@ -27,22 +35,14 @@ namespace Eventually.Utilities.Extensions
         
         public static object HydrateFrom(this Type destinationType, string json)
         {
-            var result = JsonConvert.DeserializeObject(
-                json,
-                destinationType,
-                jsonSerializerSettings
-            );
+            var result = JsonSerializer.Deserialize(json, destinationType, IndentOptions);
             
             return result;
         }
         
         public static string ToJson<T>(this T input, bool indent = true)
         {
-            var json = JsonConvert.SerializeObject(
-                input,
-                indent ? Formatting.Indented : Formatting.None,
-                jsonSerializerSettings
-            );
+            var json = JsonSerializer.Serialize(input, indent ? IndentOptions : FlattenOptions);
 
             return json;
         }

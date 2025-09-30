@@ -9,7 +9,7 @@ namespace Eventually.Infrastructure.EventStore
 {
     public class AggregateFactory : IConstructAggregates
     {
-        public IAggregate Build(Type type, Guid id, IMemento snapshot)
+        public IAggregate Build(Type type, Guid id, IMemento? snapshot)
         {
             var instance = (IAggregate) type.TryCreateInstanceWithValues(id);
 
@@ -21,7 +21,7 @@ namespace Eventually.Infrastructure.EventStore
             if (snapshot != null)
             {
                 var hydratableType = typeof(IHydratableAggregate<>).MakeGenericType(snapshot.GetType());
-                if (type.GetInterfaces().Any(iface => iface == hydratableType))
+                if (type.GetInterfaces().Any(i => i == hydratableType))
                 {
                     instance.CallMethod(nameof(IHydratableAggregate<IMemento>.RestoreFrom), snapshot);
                 }

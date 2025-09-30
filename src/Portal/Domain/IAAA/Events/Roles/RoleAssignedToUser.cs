@@ -5,6 +5,6 @@ namespace Eventually.Portal.Domain.IAAA.Events.Roles
 {
     public class RoleAssignedToUser : DomainEntityChangedEventBase, IRoleEvent
     {
-        public Guid UserId { get; }
+        public Guid UserId { get; init; }
     }
 }

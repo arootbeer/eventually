@@ -9,8 +9,11 @@ using Eventually.Portal.UI.ViewModel;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using MongoDB.Bson;
 using MongoDb.Bson.NodaTime;
+using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Conventions;
+using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 
 namespace Eventually.Portal.UI
@@ -72,6 +75,7 @@ namespace Eventually.Portal.UI
                         new ConventionPack {new IgnoreExtraElementsConvention(true)},
                         _ => true
                     );
+                    BsonSerializer.RegisterSerializer(new GuidSerializer(GuidRepresentation.CSharpLegacy));
                     
                     NodaTimeSerializers.Register();
                     services.AddHostedService<EventStoreListenerService>();

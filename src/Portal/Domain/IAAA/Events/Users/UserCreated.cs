@@ -4,12 +4,12 @@ namespace Eventually.Portal.Domain.IAAA.Events.Users
 {
     public class UserCreated : DomainEntityCreatedEventBase, IUserEvent
     {
-        public string Username { get; }
+        public string Username { get; init; }
         
-        public string LoginHash { get; }
+        public string LoginHash { get; init; }
 
-        public byte[] SaltedPasswordHash { get; }
+        public byte[] SaltedPasswordHash { get; init; }
 
-        public byte[] PasswordSalt { get; }
+        public byte[] PasswordSalt { get; init; }
     }
 }

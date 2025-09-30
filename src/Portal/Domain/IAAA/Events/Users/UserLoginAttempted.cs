@@ -5,11 +5,11 @@ namespace Eventually.Portal.Domain.IAAA.Events.Users
 {
     public class UserLoginAttempted : DomainEntityChangedEventBase, IUserEvent 
     {
-       public string Result { get; }
+       public string Result { get; init; }
         
-        public string IPAddress { get; }
+        public string IPAddress { get; init; }
         
-        public Instant LockoutEnd { get; }
+        public Instant LockoutEnd { get; init; }
 
         public sealed class LoginAttemptResult
         {

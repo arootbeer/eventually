@@ -2,7 +2,11 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using Eventually.Domain.EventHandling;
+using Eventually.Domain.Runtime;
+using Fasterflect;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NEventStore;
@@ -17,14 +21,15 @@ namespace Eventually.Infrastructure.EventStore.DI
     {
         public static IHostBuilder UseEventStore(
             this IHostBuilder hostBuilder,
-            IEnumerable<Assembly> eventHandlerAssemblies = null,
-            Action<IServiceCollection> customConfiguration = null)
+            IEnumerable<Assembly>? eventHandlerAssemblies = null,
+            Action<IServiceCollection>? customConfiguration = null
+        )
         {
             hostBuilder.ConfigureServices(
                 (_, services) =>
                 {
                     services.AddSingleton(EventStoreWireup.Factory);
-                    services.AddSingleton(provider => provider.GetService<IStoreEvents>().Advanced);
+                    services.AddSingleton(provider => provider.GetService<IStoreEvents>()!.Advanced);
 
                     services.AddTransient<IRepository, DebuggableRepository>();
                     services.AddTransient<IConstructAggregates, AggregateFactory>();
@@ -58,7 +63,7 @@ namespace Eventually.Infrastructure.EventStore.DI
             services.AddSingleton<TService, TImplementation>();
         }
 
-        private sealed class DebuggableRepository : IRepository
+        private sealed class DebuggableRepository : IRepository, IAggregateInstanceProvider
         {
             private const string AggregateTypeHeader = "AggregateType";
 
@@ -68,7 +73,7 @@ namespace Eventually.Infrastructure.EventStore.DI
 
             private readonly IConstructAggregates _factory;
 
-            private readonly IDictionary<string, ISnapshot> _snapshots = new Dictionary<string, ISnapshot>();
+            private readonly IDictionary<string, ISnapshot?> _snapshots = new Dictionary<string, ISnapshot?>();
 
             private readonly IDictionary<string, IEventStream> _streams = new Dictionary<string, IEventStream>();
 
@@ -105,9 +110,22 @@ namespace Eventually.Infrastructure.EventStore.DI
                 var stream = OpenStream(bucketId, id, versionToLoad, snapshot);
                 var aggregate = GetAggregate<TAggregate>(snapshot, stream);
 
+                // TODO: This probably doesn't handle snapshots correctly
                 ApplyEventsToAggregate(versionToLoad, stream, aggregate);
 
-                return aggregate as TAggregate;
+                return (aggregate as TAggregate)!;
+            }
+
+            public async Task<TAggregate> GetByIdAsync<TAggregate>(string bucketId, Guid id, int versionToLoad, CancellationToken cancellationToken) where TAggregate : class, IAggregate
+            {
+                var snapshot = await GetSnapshotAsync(bucketId, id, versionToLoad, cancellationToken);
+                var stream = await OpenStreamAsync(bucketId, id, versionToLoad, snapshot, cancellationToken);
+                var aggregate = GetAggregate<TAggregate>(snapshot, stream);
+
+                // TODO: This probably doesn't handle snapshots correctly
+                ApplyEventsToAggregate(versionToLoad, stream, aggregate);
+
+                return (aggregate as TAggregate)!;
             }
 
             public void Save(IAggregate aggregate, Guid commitId, Action<IDictionary<string, object>> updateHeaders)
@@ -116,7 +134,7 @@ namespace Eventually.Infrastructure.EventStore.DI
 
             }
 
-            public void Save(string bucketId, IAggregate aggregate, Guid commitId, Action<IDictionary<string, object>> updateHeaders)
+            public ICommit? Save(string bucketId, IAggregate aggregate, Guid commitId, Action<IDictionary<string, object>>? updateHeaders)
             {
                 var headers = PrepareHeaders(aggregate, updateHeaders);
                 while (true)
@@ -126,16 +144,54 @@ namespace Eventually.Infrastructure.EventStore.DI
 
                     try
                     {
-                        stream.CommitChanges(commitId);
+                        var commit = stream.CommitChanges(commitId);
                         aggregate.ClearUncommittedEvents();
-                        return;
+                        return commit;
                     }
                     catch (DuplicateCommitException)
                     {
                         stream.ClearChanges();
                         // Issue: #4 and test: when_an_aggregate_is_persisted_using_the_same_commitId_twice
                         // should we rethtow the exception here? or provide a feedback whether the save was successful ?
-                        return;
+                        return null;
+                    }
+                    catch (ConcurrencyException e)
+                    {
+                        var conflict = ThrowOnConflict(stream, commitEventCount);
+                        stream.ClearChanges();
+
+                        if (conflict)
+                        {
+                            throw new ConflictingCommandException(e.Message, e);
+                        }
+                    }
+                    catch (StorageException e)
+                    {
+                        throw new PersistenceException(e.Message, e);
+                    }
+                }
+            }
+
+            public async Task<ICommit?> SaveAsync(string bucketId, IAggregate aggregate, Guid commitId, Action<IDictionary<string, object>>? updateHeaders, CancellationToken cancellationToken)
+            {
+                var headers = PrepareHeaders(aggregate, updateHeaders);
+                while (true)
+                {
+                    var stream = PrepareStream(bucketId, aggregate, headers);
+                    var commitEventCount = stream.CommittedEvents.Count;
+
+                    try
+                    {
+                        var commit = await stream.CommitChangesAsync(commitId, cancellationToken);
+                        aggregate.ClearUncommittedEvents();
+                        return commit;
+                    }
+                    catch (DuplicateCommitException)
+                    {
+                        stream.ClearChanges();
+                        // Issue: #4 and test: when_an_aggregate_is_persisted_using_the_same_commitId_twice
+                        // should we rethtow the exception here? or provide a feedback whether the save was successful ?
+                        return null;
                     }
                     catch (ConcurrencyException e)
                     {
@@ -184,17 +240,18 @@ namespace Eventually.Infrastructure.EventStore.DI
                 }
             }
 
-            private IAggregate GetAggregate<TAggregate>(ISnapshot snapshot, IEventStream stream)
+            private IAggregate GetAggregate<TAggregate>(ISnapshot? snapshot, IEventStream stream)
             {
-                var memento = snapshot == null ? null : snapshot.Payload as IMemento;
-                return _factory.Build(typeof(TAggregate), Guid.Parse(stream.StreamId), memento);
+                var memento = snapshot?.Payload as IMemento;
+                var aggregate = _factory.Build(typeof(TAggregate), Guid.Parse(stream.StreamId), memento);
+                aggregate.SetPropertyValue("AggregateInstanceProvider", this);
+                return aggregate;
             }
 
-            private ISnapshot GetSnapshot(string bucketId, Guid id, int version)
+            private ISnapshot? GetSnapshot(string bucketId, Guid id, int version)
             {
-                ISnapshot snapshot;
                 var snapshotId = bucketId + id;
-                if (!_snapshots.TryGetValue(snapshotId, out snapshot))
+                if (!_snapshots.TryGetValue(snapshotId, out var snapshot))
                 {
                     _snapshots[snapshotId] = snapshot = _eventStore.Advanced.GetSnapshot(bucketId, id, version);
                 }
@@ -202,11 +259,21 @@ namespace Eventually.Infrastructure.EventStore.DI
                 return snapshot;
             }
 
-            private IEventStream OpenStream(string bucketId, Guid id, int version, ISnapshot snapshot)
+            private async Task<ISnapshot?> GetSnapshotAsync(string bucketId, Guid id, int version, CancellationToken cancellationToken)
             {
-                IEventStream stream;
+                var snapshotId = bucketId + id;
+                if (!_snapshots.TryGetValue(snapshotId, out var snapshot))
+                {
+                    _snapshots[snapshotId] = snapshot = await _eventStore.Advanced.GetSnapshotAsync(bucketId, id, version, cancellationToken);
+                }
+
+                return snapshot;
+            }
+
+            private IEventStream OpenStream(string bucketId, Guid id, int version, ISnapshot? snapshot)
+            {
                 var streamId = bucketId + "+" + id;
-                if (_streams.TryGetValue(streamId, out stream))
+                if (_streams.TryGetValue(streamId, out var stream))
                 {
                     return stream;
                 }
@@ -218,11 +285,25 @@ namespace Eventually.Infrastructure.EventStore.DI
                 return _streams[streamId] = stream;
             }
 
+            private async Task<IEventStream> OpenStreamAsync(string bucketId, Guid id, int version, ISnapshot? snapshot, CancellationToken cancellationToken)
+            {
+                var streamId = bucketId + "+" + id;
+                if (_streams.TryGetValue(streamId, out var stream))
+                {
+                    return stream;
+                }
+
+                stream = snapshot == null
+                    ? await _eventStore.OpenStreamAsync(bucketId, id, 0, version, cancellationToken)
+                    : await _eventStore.OpenStreamAsync(snapshot, version, cancellationToken);
+
+                return _streams[streamId] = stream;
+            }
+
             private IEventStream PrepareStream(string bucketId, IAggregate aggregate, Dictionary<string, object> headers)
             {
-                IEventStream stream;
                 var streamId = bucketId + "+" + aggregate.Id;
-                if (!_streams.TryGetValue(streamId, out stream))
+                if (!_streams.TryGetValue(streamId, out var stream))
                 {
                     _streams[streamId] = stream = _eventStore.CreateStream(bucketId, aggregate.Id);
                 }
@@ -242,11 +323,13 @@ namespace Eventually.Infrastructure.EventStore.DI
             }
 
             private static Dictionary<string, object> PrepareHeaders(
-                IAggregate aggregate, Action<IDictionary<string, object>> updateHeaders)
+                IAggregate aggregate, Action<IDictionary<string, object>>? updateHeaders)
             {
-                var headers = new Dictionary<string, object>();
+                var headers = new Dictionary<string, object>
+                {
+                    [AggregateTypeHeader] = aggregate.GetType().FullName
+                };
 
-                headers[AggregateTypeHeader] = aggregate.GetType().FullName;
                 if (updateHeaders != null)
                 {
                     updateHeaders(headers);

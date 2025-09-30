@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
+using Eventually.Interfaces.Common.Messages;
 
 namespace Eventually.Interfaces.Common
 {
@@ -9,6 +11,7 @@ namespace Eventually.Interfaces.Common
         {
             KnownTypes = GetType().Assembly
                 .GetTypes()
+                .Where(t => typeof(IMessage).IsAssignableFrom(t))
                 .ToImmutableDictionary(t => t.FullName, t => t);
         }
         

@@ -1,0 +1,3 @@
+namespace InstantFunding;
+
+public record AddDisbursementProcessingConfiguration : CreateDisbursementProcessingConfiguration;

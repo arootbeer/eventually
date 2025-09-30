@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Threading;
+using Eventually.Domain.Runtime;
 using Eventually.Interfaces.Common;
 using Eventually.Interfaces.DomainCommands;
 using Eventually.Interfaces.DomainEvents;
@@ -29,6 +30,10 @@ namespace Eventually.Domain
         where TCreateCommand : CreateEntityCommand
         where TEvent : IDomainEvent
     {
+        // This is set by the repository on construction
+        // ReSharper disable once UnassignedGetOnlyAutoProperty
+        protected IAggregateInstanceProvider InstanceProvider { get; }
+
         public static CancellationTokenSource TokenSource { private get; set; }
 
         protected readonly CancellationToken Token = TokenSource?.Token ?? default;
@@ -77,7 +82,7 @@ namespace Eventually.Domain
             base.RaiseEvent(domainEvent);
         }
 
-        private void Apply(TEvent domainEvent)
+        private void Apply(IDomainEvent domainEvent)
         {
             if (domainEvent is IEntityCreatedEvent)
             {
@@ -110,7 +115,7 @@ namespace Eventually.Domain
         /// </p>
         /// </summary>
         /// <param name="domainEvent"></param>
-        protected virtual void OnAllEvents(TEvent domainEvent)
+        protected virtual void OnAllEvents(IDomainEvent domainEvent)
         {
         }
 
@@ -145,7 +150,7 @@ namespace Eventually.Domain
 
             public override void Dispatch(object eventMessage)
             {
-                _aggregate.Apply((TEvent) eventMessage);
+                _aggregate.Apply((IDomainEvent) eventMessage);
                 
                 base.Dispatch(eventMessage);
             }

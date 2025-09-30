@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using Eventually.Interfaces.DomainCommands;
 using Eventually.Interfaces.DomainCommands.MessageBuilders.CommandResponses;
 using Eventually.Interfaces.DomainEvents;
@@ -89,7 +91,7 @@ namespace Eventually.Domain.Runtime
             }
         }
 
-        public DomainCommandResponse Execute(DomainCommand message)
+        public async Task<DomainCommandResponse> ExecuteAsync(DomainCommand message, CancellationToken cancellationToken = default)
         {
             DomainCommandResponse response;
             try
@@ -97,7 +99,7 @@ namespace Eventually.Domain.Runtime
                 switch (message)
                 {
                     case CreateEntityCommand createCommand:
-                        var entity = Handle(createCommand);
+                        var entity = await HandleAsync(createCommand, cancellationToken);
                         response = DomainCreateCommandResponseBuilder
                             .InResponseTo(createCommand)
                             .ResultingInCreationOf(entity)
@@ -127,7 +129,7 @@ namespace Eventually.Domain.Runtime
             return response;
         }
 
-        private IAggregate Handle(CreateEntityCommand createCommand)
+        private async Task<IAggregate> HandleAsync(CreateEntityCommand createCommand, CancellationToken cancellationToken = default)
         {
             var commandType = createCommand.GetType();
 
@@ -140,13 +142,13 @@ namespace Eventually.Domain.Runtime
                 );
             }
 
-            var entity = (IAggregate)createMethod.Invoke(null, new object[] { createCommand });
+            var entity = (IAggregate)createMethod.Invoke(null, [createCommand]);
 
             var commitId = Guid.NewGuid();
             _logger.LogInformation(
                 $"Saving newly created `{entity!.GetType().Name}` (Id = `{entity.Id}`) to repository in commit id `{commitId}`."
             );
-            _repository.Save(entity, commitId, null);
+            await _repository.SaveAsync(entity, commitId, null, cancellationToken);
 
             return entity;
         }
@@ -164,7 +166,7 @@ namespace Eventually.Domain.Runtime
             {
                 var (entityType, handler) = value;
                 ChangeCommandHandler.MakeGenericMethod(entityType, commandType)
-                    .Invoke(this, new object[] { changeCommand, handler });
+                    .Invoke(this, [changeCommand, handler]);
                 return;
             }
 
@@ -179,7 +181,7 @@ namespace Eventually.Domain.Runtime
         {
             var entity = _repository.GetById<TAggregate>(command.EntityId);
             
-            handler.Invoke(entity, new object[] { command });
+            handler.Invoke(entity, [command]);
 
             var commitId = Guid.NewGuid();
             _repository.Save(entity, commitId, null);

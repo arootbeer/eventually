@@ -56,25 +56,29 @@ namespace Eventually.Domain.APIHost.ModelBinding
 
             await binder.BindModelAsync(bindingContext);
 
-            var payload = (CommandWrapper)bindingContext.Result.Model
-                          ?? throw new Exception($"Malformed request received: {bindingContext.Result.Model.ToJson()}");
-            try
+            if (bindingContext.Result.IsModelSet)
             {
-                var commandType = _messageTypeLookupStrategies
-                    .Single(strategy => strategy.HasMessageType(payload.CommandType))
-                    .GetMessageType(payload.CommandType);
+                try
+                {
+                    var payload = bindingContext.Result.Model as CommandWrapper
+                                  ?? throw new Exception(
+                                      $"Malformed request received: {bindingContext.Result.Model.ToJson()}");
+                    var commandType = _messageTypeLookupStrategies
+                        .Single(strategy => strategy.HasMessageType(payload.CommandType))
+                        .GetMessageType(payload.CommandType);
 
-                var command = commandType.HydrateFrom(payload.CommandData);
+                    var command = commandType.HydrateFrom(payload.CommandData);
 
-                bindingContext.Result = ModelBindingResult.Success(command);
-                _logger.LogDebug("Bound {");
-            }
-            catch (Exception ex)
-            {
-                bindingContext.Result = ModelBindingResult.Failed();
-                bindingContext.ModelState.AddModelError(
-                    "Command",
-                    $"An exception occurred while reading the command: {ex}");
+                    bindingContext.Result = ModelBindingResult.Success(command);
+                    _logger.LogDebug($"Bound {command.ToJson()}");
+                }
+                catch (Exception ex)
+                {
+                    bindingContext.Result = ModelBindingResult.Failed();
+                    bindingContext.ModelState.AddModelError(
+                        "Command",
+                        $"An exception occurred while reading the command: {ex}");
+                }
             }
         }
     }

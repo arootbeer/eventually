@@ -63,10 +63,13 @@ namespace Eventually.Infrastructure.Transport.CommandBus
                     var message = new CommandWrapper
                     {
                         CommandType = command.GetType().FullName,
-                        CommandData = TypeConverter<Dictionary<string, object>>.From(command)
+                        CommandData = Create<Dictionary<string, object>>.From(command)
                     };
                     
                     var client = _httpClientFactory.CreateClient();
+                    #if DEBUG
+                    client.Timeout = Timeout.InfiniteTimeSpan;
+                    #endif
                     _configuration.ApplyTo(client);
 
                     _logger.LogDebug($"Domain API client created. Sending...{Environment.NewLine}" +
@@ -119,10 +122,10 @@ namespace Eventually.Infrastructure.Transport.CommandBus
                 var responseContent = await httpResponse.Content
                     .ReadAsStringAsync(CancellationToken);
 
-                commandResponse = TypeConverter<DomainCreateCommandResponse>.FromJson(responseContent);
+                commandResponse = Create<DomainCreateCommandResponse>.FromJson(responseContent);
                 if (commandResponse.Succeeded && ((DomainCreateCommandResponse)commandResponse).CreatedEntityId == default)
                 {
-                    commandResponse = TypeConverter<DomainCommandResponse>.FromJson(responseContent);
+                    commandResponse = Create<DomainCommandResponse>.FromJson(responseContent);
                 }
 
                 if (commandResponse?.CommandId != command.Identity)

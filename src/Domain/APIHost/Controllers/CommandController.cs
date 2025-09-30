@@ -1,4 +1,6 @@
-﻿using Eventually.Domain.Runtime;
+﻿using System.Threading;
+using System.Threading.Tasks;
+using Eventually.Domain.Runtime;
 using Eventually.Interfaces.DomainCommands;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -19,14 +21,14 @@ namespace Eventually.Domain.APIHost.Controllers
         }
 
         [HttpPost]
-        public IActionResult Execute([FromBody] DomainCommand command)
+        public async Task<IActionResult> Execute([FromBody] DomainCommand? command, CancellationToken cancellationToken = default)
         {
             if (command is null)
             {
                 return BadRequest();
             }
 
-            var response = _commandExecutor.Execute(command);
+            var response = await _commandExecutor.ExecuteAsync(command, cancellationToken);
             _logger.LogDebug("{response}", response);
             
             // Even if the command handling succeeds, return "Ok" so that the calling code
